@@ -1,0 +1,60 @@
+x-app: &app
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  image: market:local
+
+services:
+  rabbitmq:
+    image: rabbitmq:4.2
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: marketplace
+      RABBITMQ_DEFAULT_PASS: marketplace
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  payments:
+    <<: *app
+    command: ["src.payments:app"]
+    environment:
+      AMQP_URL: amqp://marketplace:marketplace@rabbitmq:5672/
+      PAYMENTS_DB: /data/payments.sqlite3
+    volumes:
+      - payments-data:/data
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  orders:
+    <<: *app
+    command: ["src.orders:app"]
+    environment:
+      AMQP_URL: amqp://marketplace:marketplace@rabbitmq:5672/
+      ORDERS_DB: /data/orders.sqlite3
+    volumes:
+      - orders-data:/data
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  gateway:
+    <<: *app
+    environment:
+      PAYMENTS_URL: http://payments:8000
+      ORDERS_URL: http://orders:8000
+    ports:
+      - "8000:8000"
+    depends_on:
+      - payments
+      - orders
+
+volumes:
+  rabbitmq-data:
+  payments-data:
+  orders-data:
